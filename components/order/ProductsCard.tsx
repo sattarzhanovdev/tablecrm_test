@@ -27,13 +27,38 @@ export function ProductsCard(props: {
   const [q, setQ] = React.useState("")
   const [loading, setLoading] = React.useState(false)
   const [results, setResults] = React.useState<Nomenclature[]>([])
+  const [open, setOpen] = React.useState(false)
+  const [all, setAll] = React.useState<Nomenclature[]>([])
 
+  React.useEffect(() => {
+    if (!token) return
+    let cancelled = false
+
+    ;(async () => {
+      try {
+        // берем стартовый список, чтобы показывать при клике в input
+        const res = await apiGet<ApiList<Nomenclature>>("nomenclature/", token, {limit: 10})
+        const items = res.result ?? []
+        if (!cancelled) {
+          setAll(items.slice(0, 50))      // показываем первые 50
+          setResults(items.slice(0, 50))  // и сразу в results
+        }
+      } catch {
+        // не обязательно спамить тостом при старте, но можно:
+        // toast.error("Не удалось загрузить товары")
+      }
+    })()
+
+    return () => { cancelled = true }
+  }, [token])
   // Поиск товаров (debounce)
   React.useEffect(() => {
     if (!token) return
+
     const query = q.trim()
-    if (query.length < 2) {
-      setResults([])
+
+    if (!query) {
+      setResults(all)
       return
     }
 
@@ -41,13 +66,11 @@ export function ProductsCard(props: {
       try {
         setLoading(true)
 
-        // Пытаемся серверный поиск (если swagger поддерживает search/q)
-        // Если нет — вернет много, но мы ниже отфильтруем локально.
         const res = await apiGet<ApiList<Nomenclature>>("nomenclature/", token, { search: query })
 
         let list = res.result ?? []
         const low = query.toLowerCase()
-        list = list.filter((x) => (x.name ?? "").toLowerCase().includes(low)).slice(0, 20)
+        list = list.filter((x) => (x.name ?? "").toLowerCase().includes(low)).slice(0, 50)
 
         setResults(list)
       } catch {
@@ -58,7 +81,7 @@ export function ProductsCard(props: {
     }, 350)
 
     return () => clearTimeout(t)
-  }, [q, token])
+  }, [q, token, all])
 
   const add = (n: Nomenclature) => {
     const id = n.id
@@ -113,11 +136,20 @@ export function ProductsCard(props: {
           placeholder="Поиск товара..."
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          onFocus={() => {
+            setOpen(true)
+            // если поле пустое — покажем all
+            if (!q.trim()) setResults(all)
+          }}
+          onBlur={() => {
+            // небольшая задержка, чтобы клик по товару успел сработать
+            setTimeout(() => setOpen(false), 150)
+          }}
         />
 
         {loading && <div className="text-sm text-muted-foreground">Поиск...</div>}
 
-        {results.length > 0 && (
+        {open && results.length > 0 && (
           <div className="rounded-md border">
             {results.map((n) => (
               <button
